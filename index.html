@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Happy New Year 2027</title>
+<style>
+  body{margin:0;background:#03040c;color:#f6e7bd;font:16px system-ui,sans-serif;text-align:center}
+  main{max-width:1100px;margin:auto;padding:16px}
+  canvas{width:100%;aspect-ratio:16/9;background:#03040c;display:block}
+  button,label{display:inline-block;margin:6px;padding:11px 18px;border:1px solid #d9ad45;border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+  button:disabled{opacity:.4}
+  input{display:none}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js"></script>
+</head>
+<body>
+<main>
+  <canvas id="c" width="3840" height="2160"></canvas>
+  <label>Pilih 5 PNG<input id="pick" type="file" accept="image/png" multiple></label>
+  <button id="play" disabled>Putar ulang</button>
+  <button id="save" disabled>Unduh MP4 4K</button>
+  <p id="status">Memuat gambar…</p>
+</main>
+<script>
+const W=3840,H=2160,FPS=30,DUR=26,TOTAL=DUR*FPS;
+const NAMES=['h1','h2','h3','h4','angka'];
+const COLORS=['#ff2d3d','#ffc93c','#2f8cff'];   // merah, emas, biru
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const fx=Object.assign(document.createElement('canvas'),{width:W,height:H}),f=fx.getContext('2d');
+const glow=Object.assign(document.createElement('canvas'),{width:480,height:270}),g=glow.getContext('2d');
+const $=id=>document.getElementById(id),status=t=>$('status').textContent=t;
+const img={};
+let seed,rockets,sparks,flashes,frame,shot,raf,busy=false;
+
+const rnd=(a=0,b=1)=>{seed=(seed*16807)%2147483647;return a+(b-a)*seed/2147483647};
+
+function reset(){seed=2027;rockets=[];sparks=[];flashes=[];frame=0;shot=0}
+
+function launch(){
+  const left=shot%2===0, color=COLORS[shot%3];
+  const x=left?rnd(150,1200):rnd(W-1200,W-150);
+  const tx=left?rnd(1700,3400):rnd(440,2140);     // menyilang
+  const ty=rnd(250,900), T=Math.round(rnd(32,42));
+  rockets.push({x,y:H,vx:(tx-x)/T,vy:(ty-H)/T*2,ay:(H-ty)*2/(T*T),t:T,color,tail:[]});
+  shot++;
+}
+
+function explode(r){
+  flashes.push({x:r.x,y:r.y,color:r.color,life:1});
+  for(let i=0;i<180;i++){
+    const a=rnd(0,Math.PI*2), s=i<130?rnd(17,24):rnd(4,15);
+    sparks.push({x:r.x,y:r.y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,
+      fade:rnd(.014,.024),color:r.color,tail:[]});
+  }
+}
+
+function update(){
+  const every=frame<6*FPS?11:17;
+  if(frame%every===0 && frame<(DUR-2)*FPS) launch();
+  rockets=rockets.filter(r=>{
+    r.tail.push([r.x,r.y]); if(r.tail.length>9) r.tail.shift();
+    r.x+=r.vx; r.y+=r.vy; r.vy+=r.ay;
+    if(--r.t<=0){explode(r);return false} return true;
+  });
+  sparks=sparks.filter(p=>{
+    p.tail.push([p.x,p.y]); if(p.tail.length>7) p.tail.shift();
+    p.vx*=.94; p.vy=p.vy*.94+.45; p.x+=p.vx; p.y+=p.vy;
+    return (p.life-=p.fade)>0;
+  });
+  flashes=flashes.filter(s=>(s.life-=.09)>0);
+  frame++;
+}
+
+function line(p,width,color,alpha){
+  f.globalAlpha=alpha; f.strokeStyle=color; f.lineWidth=width;
+  f.beginPath(); f.moveTo(...(p.tail[0]||[p.x,p.y]));
+  p.tail.forEach(q=>f.lineTo(...q)); f.lineTo(p.x,p.y); f.stroke();
+}
+
+const clamp=v=>Math.max(0,Math.min(1,v));
+const back=t=>1+2.7*Math.pow(t-1,3)+1.7*Math.pow(t-1,2);   // efek membal
+
+function put(name,cx,cy,bw,bh,p,alpha=1){
+  const m=img[name]; if(!m||p<=0||alpha<=0) return;
+  const k=Math.min(bw/m.sw,bh/m.sh)*(.55+.45*back(clamp(p)));
+  ctx.save();
+  ctx.globalAlpha=clamp(p*2)*alpha;
+  ctx.shadowColor='rgba(255,200,80,.65)'; ctx.shadowBlur=45;
+  ctx.drawImage(m.el,m.sx,m.sy,m.sw,m.sh,cx-m.sw*k/2,cy-m.sh*k/2,m.sw*k,m.sh*k);
+  ctx.restore();
+}
+
+function draw(){
+  const t=frame/FPS;
+  const bg=ctx.createLinearGradient(0,0,0,H);
+  bg.addColorStop(0,'#02030a'); bg.addColorStop(1,'#0b1130');
+  ctx.fillStyle=bg; ctx.fillRect(0,0,W,H);
+
+  f.clearRect(0,0,W,H); f.globalCompositeOperation='lighter'; f.lineCap='round';
+  rockets.forEach(r=>{line(r,14,r.color,.9);line(r,5,'#fff',1)});
+  sparks.forEach(p=>{line(p,9,p.color,p.life);if(p.life>.75)line(p,3,'#fff',p.life)});
+  flashes.forEach(s=>{
+    const q=f.createRadialGradient(s.x,s.y,0,s.x,s.y,420);
+    q.addColorStop(0,s.color); q.addColorStop(1,'transparent');
+    f.globalAlpha=s.life*.45; f.fillStyle=q; f.fillRect(s.x-420,s.y-420,840,840);
+  });
+  f.globalAlpha=1;
+  g.clearRect(0,0,480,270); g.filter='blur(5px)'; g.drawImage(fx,0,0,480,270);
+  ctx.globalCompositeOperation='lighter';
+  ctx.drawImage(glow,0,0,W,H); ctx.drawImage(fx,0,0);
+  ctx.globalCompositeOperation='source-over';
+
+  // 6–9 dtk: 2027 besar di tengah
+  if(t<9) put('angka',W/2,H/2,2600,1300,(t-6)/.8,clamp((9-t)/.4));
+  // 9–19 dtk: h1–h4 bergantian, 2027 kecil di bawah
+  if(t>=9&&t<19){
+    put('angka',W/2,1720,1100,520,1);
+    const i=Math.floor((t-9)/2.5), u=(t-9)%2.5;
+    put(NAMES[i],W/2,850,2800,1200,u/.6,clamp((2.5-u)/.3));
+  }
+  // 19–26 dtk: semua tampil
+  if(t>=19){
+    const pos=[[960,520],[2880,520],[960,1640],[2880,1640]];
+    pos.forEach((p,i)=>put(NAMES[i],p[0],p[1],1600,720,(t-19-i*.35)/.7));
+    put('angka',W/2,H/2,1300,420,(t-20.4)/.7);
+  }
+}
+
+function play(){
+  cancelAnimationFrame(raf); reset();
+  let start;
+  const loop=now=>{
+    start??=now;
+    const target=Math.min(TOTAL,Math.floor((now-start)/1000*FPS)+1);
+    while(frame<target) update();
+    draw();
+    if(frame<TOTAL) raf=requestAnimationFrame(loop);
+  };
+  raf=requestAnimationFrame(loop);
+}
+
+// Buang area transparan kosong agar ukuran tulisan pas
+function trim(el){
+  const s=500,c=Object.assign(document.createElement('canvas'),{width:s,height:s}),x=c.getContext('2d');
+  x.drawImage(el,0,0,s,s);
+  const d=x.getImageData(0,0,s,s).data;
+  let a=s,b=s,r=0,z=0;
+  for(let j=0;j<s;j++)for(let i=0;i<s;i++)if(d[(j*s+i)*4+3]>12){
+    a=Math.min(a,i);b=Math.min(b,j);r=Math.max(r,i+1);z=Math.max(z,j+1)}
+  const kx=el.naturalWidth/s,ky=el.naturalHeight/s;
+  return {el,sx:a*kx,sy:b*ky,sw:(r-a)*kx,sh:(z-b)*ky};
+}
+
+const load=(name,src)=>new Promise((ok,no)=>{
+  const el=new Image();
+  el.onload=()=>{try{img[name]=trim(el);ok()}catch(e){no(e)}};
+  el.onerror=no; el.src=src;
+});
+
+function ready(){
+  const missing=NAMES.filter(n=>!img[n]);
+  if(missing.length) return status('Belum ada: '+missing.map(n=>n+'.png').join(', ')+'. Klik "Pilih 5 PNG".');
+  $('play').disabled=$('save').disabled=false; status('Siap.'); play();
+}
+
+$('pick').onchange=async e=>{
+  for(const file of e.target.files){
+    const n=file.name.replace(/\.png$/i,'').toLowerCase();
+    if(NAMES.includes(n)) await load(n,URL.createObjectURL(file));
+  }
+  ready();
+};
+$('play').onclick=()=>{if(!busy)play()};
+
+$('save').onclick=async()=>{
+  if(!window.VideoEncoder||!window.Mp4Muxer) return status('Gunakan Chrome atau Edge terbaru di laptop/PC.');
+  const base={width:W,height:H,bitrate:40e6,framerate:FPS};
+  let config;
+  for(const codec of ['avc1.640033','avc1.4d0033','avc1.420033']){
+    if((await VideoEncoder.isConfigSupported({...base,codec})).supported){config={...base,codec};break}
+  }
+  if(!config) return status('Perangkat ini tidak bisa membuat MP4 4K. Coba di PC lain.');
+  busy=true; $('save').disabled=$('play').disabled=true; cancelAnimationFrame(raf);
+  try{
+    const muxer=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),
+      video:{codec:'avc',width:W,height:H},fastStart:'in-memory'});
+    let failed;
+    const enc=new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m),error:e=>failed=e});
+    enc.configure(config); reset();
+    for(let i=0;i<TOTAL;i++){
+      update(); draw();
+      const vf=new VideoFrame(cv,{timestamp:i*1e6/FPS,duration:1e6/FPS});
+      enc.encode(vf,{keyFrame:i%60===0}); vf.close();
+      while(enc.encodeQueueSize>4&&!failed) await new Promise(r=>setTimeout(r,5));
+      if(failed) throw failed;
+      if(i%15===0){status('Membuat video '+Math.round(i/TOTAL*100)+'%');await new Promise(r=>setTimeout(r))}
+    }
+    await enc.flush(); muxer.finalize();
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([muxer.target.buffer],{type:'video/mp4'}));
+    a.download='happy-new-year-2027-4k.mp4'; a.click();
+    status('Selesai. Cek folder Download.');
+  }catch(e){status('Gagal: '+e.message)}
+  busy=false; $('save').disabled=$('play').disabled=false;
+};
+
+Promise.allSettled(NAMES.map(n=>load(n,n+'.png'))).then(ready);
+</script>
+</body>
+</html>
